@@ -22,6 +22,7 @@ Built with Electron and plain HTML/CSS/JS. It needs no paid services and has no 
   - One alert shows at a time. A newer notification replaces an older one, and an event start replaces a notification. A notification that arrives during an event start waits until that one is dismissed. Events are checked every minute (every 15 seconds while the panel is open), so new events also trigger alerts. All-day events are ignored.
 - **Media**: one card per player that Windows sees, such as Spotify or each browser tab with audio or video. Each card shows the cover art, title and artist, has its own play/pause/next/previous buttons, and the play/pause button reflects the real state. Click a card to bring that player (and the right browser tab) to the front.
 - **Shortcuts**: a grid with real app icons and site favicons. Add from installed apps (Start menu and Microsoft Store), any file or `.exe`, or a URL. Edit and remove from the UI.
+- **Bluetooth batteries**: the top bar shows the battery level of each connected Bluetooth device that reports one, such as a keyboard, mouse or headset, with an icon for its kind. Levels of 20% or less turn red. Hover a chip to see the device name.
 - **My PC**: CPU, memory and uptime.
 - **Settings**: accent color, global hotkey, start with Windows, calendar alerts, and the Google account.
 
@@ -99,6 +100,7 @@ src/edge-watcher.ps1     Raw mouse input (detects the push past the top edge)
                          + foreground window classification (desktop/app/fullscreen)
                          + Windows Do Not Disturb state
 src/media-watcher.ps1    Windows media sessions (SMTC): list, control, focus tab
+src/battery-watcher.ps1  Battery level of connected Bluetooth devices
 src/google.js            OAuth (PKCE + loopback) and Calendar API
 src/alerts.js            Calendar poller and alert scheduler (shared event cache, popup reminders, event start)
 src/shortcuts.js         Shortcuts, icon resolution, installed apps scan
@@ -109,6 +111,7 @@ src/actions.js           Launching targets, media keys, system info
 - **Hiding without flicker.** When hidden, the window is never `hide()`/`show()`n, because that triggers Windows' own window animation. Instead it becomes fully transparent and click-through.
 - **Calendar sync and alerts.** The main process is the only poller: it fetches today plus the next 24 hours every minute, every 15 seconds while the panel is open, right when the panel opens, and after resume or unlock. Each fetch is pushed to the panel, which fetches other days on demand. The calendar list is cached for 10 minutes, and one failing calendar does not hide the others. Alerts are checked every 5 seconds. Reminder times come from each event's popup reminders, or the calendar's default reminders. Each alert fires once, at the reminder time or at the event start.
 - **Alert window.** While an alert is up, the window takes the size of the largest alert shape and is click-through, except over the visible notch (`setIgnoreMouseEvents` with `forward`, driven by the renderer's hover events). Clicks around the alert reach the apps below. It never calls `focus()`, so a fullscreen game or video keeps keyboard focus. When dismissed, the alert shrinks straight into the countdown pill, and only then is the window resized.
+- **Bluetooth batteries.** The battery helper reads the same device properties as the Windows Settings page through CfgMgr32 (`Get-PnpDevice` takes seconds). It checks every 15 seconds and reports only on change. Device nodes are grouped by container: the Bluetooth node gives the name and battery, and the HID or audio children tell whether it is a keyboard, mouse or headset.
 - **Media.** The media helper uses `GlobalSystemMediaTransportControlsSessionManager` through PowerShell's WinRT projection. Commands come in over a named pipe. To bring a browser tab to the front, it finds the tab with UI Automation.
 
 ## Limitations
@@ -116,4 +119,5 @@ src/actions.js           Launching targets, media keys, system info
 - Games in **exclusive** fullscreen cannot be overlaid by any window, so alerts do not show there either. Borderless fullscreen works.
 - Windows has no public API for Do Not Disturb. The edge helper reads an undocumented system state (`WNF_SHEL_QUIETHOURS_ACTIVE_PROFILE_CHANGED`), which a Windows update could change. If it cannot be read, alerts behave as if Do Not Disturb were off.
 - Browser media sessions are reported per browser, as Windows exposes them. Two tabs playing at once may share a card.
+- Battery levels come from what Windows reports. Devices on a USB receiver (Logitech Unifying/Bolt) and devices whose battery Windows Settings does not show are not listed.
 - Site favicons are fetched through Google's favicon service (`s2/favicons`).

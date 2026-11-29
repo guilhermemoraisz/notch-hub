@@ -7,6 +7,7 @@ const shortcuts = require('./src/shortcuts');
 const { startAlerts } = require('./src/alerts');
 const { startEdgeWatcher } = require('./src/edge');
 const { startMediaWatcher } = require('./src/media');
+const { startBatteryWatcher } = require('./src/battery');
 
 // Must match renderer/styles.css. `alert` fits the largest alert shape: the card with its hover actions.
 const SIZE = {
@@ -236,6 +237,8 @@ function setCountdown(ev, { silent = false } = {}) {
 
 let mediaWatcher = null;
 let mediaSessions = [];
+let stopBatteryWatcher = null;
+let batteryDevices = [];
 
 const send = (channel, ...args) => win?.webContents.send(channel, ...args);
 
@@ -522,6 +525,7 @@ function registerIpc() {
   ipcMain.handle('media:key', (_e, acao, vezes) => actions.mediaKey(acao, vezes));
   ipcMain.handle('media:sessions', () => mediaSessions);
   ipcMain.handle('media:session', (_e, cmd, key) => mediaWatcher?.command(cmd, key));
+  ipcMain.handle('battery:devices', () => batteryDevices);
   // ---------- Shortcuts ----------
   let shortcutList = shortcuts.fromConfig(config);
   const persistShortcuts = () => saveConfig(__dirname, { shortcuts: shortcutList, apps: undefined });
@@ -631,6 +635,12 @@ if (!app.requestSingleInstanceLock()) {
         send('media:sessions', sessions);
       },
     });
+    stopBatteryWatcher = startBatteryWatcher({
+      onDevices: (devices) => {
+        batteryDevices = devices;
+        send('battery:devices', devices);
+      },
+    });
   });
 
   app.on('second-instance', () => expand({ focus: true, arm: false }));
@@ -638,6 +648,7 @@ if (!app.requestSingleInstanceLock()) {
     globalShortcut.unregisterAll();
     stopEdgeWatcher?.();
     mediaWatcher?.stop();
+    stopBatteryWatcher?.();
     alerts?.stop();
   });
 }

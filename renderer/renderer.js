@@ -30,6 +30,10 @@ const ICONS = {
   trash: '<polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/>',
   search: '<circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>',
   x: '<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>',
+  mouse: '<rect x="5" y="2" width="14" height="20" rx="7"/><path d="M12 6v4"/>',
+  keyboard: '<rect x="2" y="4" width="20" height="16" rx="2"/><path d="M6 8h.01M10 8h.01M14 8h.01M18 8h.01M8 12h.01M12 12h.01M16 12h.01M7 16h10"/>',
+  headset: '<path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3"/>',
+  bluetooth: '<path d="m7 7 10 10-5 5V2l5 5L7 17"/>',
   calendar: '<rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>',
 };
 
@@ -656,6 +660,26 @@ function mediaButton(icon, title, cmd, key, enabled, className = 'icon-btn sm') 
   return btn;
 }
 
+// ---------- Bluetooth batteries ----------
+
+const LOW_BATTERY = 20;
+
+function renderDevices(devices) {
+  const box = $('#devices');
+  box.replaceChildren(
+    ...devices.map((d) => {
+      const chip = el('span', d.battery <= LOW_BATTERY ? 'device low' : 'device');
+      chip.title = `${d.name} · ${d.battery}%`;
+      chip.innerHTML = svg(d.kind === 'other' ? 'bluetooth' : d.kind);
+      chip.append(`${d.battery}%`);
+      return chip;
+    }),
+  );
+  box.hidden = devices.length === 0;
+}
+
+notch.battery.onDevices(renderDevices);
+
 function renderMediaSessions(sessions) {
   $('#pill-dot').classList.toggle('ok', sessions.some((s) => s.status === 'Playing'));
 
@@ -1175,6 +1199,7 @@ async function boot() {
   renderStartupToggle(state.config.startWithWindows);
   renderAlertSettings(state.config.alerts);
   renderMediaSessions(await notch.mediaSessions());
+  renderDevices(await notch.battery.devices());
 
   tickClock();
   setInterval(tickClock, 5000);

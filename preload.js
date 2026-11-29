@@ -36,6 +36,11 @@ contextBridge.exposeInMainWorld('notch', {
   mediaControl: invoke('media:session'),
   onMediaSessions: listen('media:sessions'),
 
+  battery: {
+    devices: invoke('battery:devices'),
+    onDevices: listen('battery:devices'),
+  },
+
   shortcuts: {
     list: invoke('shortcuts:list'),
     installed: invoke('shortcuts:installed'),
