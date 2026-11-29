@@ -308,16 +308,14 @@ function tickClock() {
 
 const HOUR_PX = 44;
 const MIN_EVENT_MIN = 22; // short events still get room for their title
-const STALE_MS = 60_000;
-
 const cal = {
   day: startOfDay(new Date()),
   events: [],
-  loadedAt: 0,
   loadedDay: null,
   scrolledDay: null,
   email: null,
-  loading: false,
+  // Each load takes a number; only the latest one may render, so a newer request is never dropped.
+  seq: 0,
 };
 
 function startOfDay(d) {
@@ -500,11 +498,41 @@ function connectButton(label = 'Conectar Google Agenda') {
   return btn;
 }
 
-async function loadCalendar({ force = false } = {}) {
-  if (cal.loading) return;
-  if (!force && cal.loadedDay && sameDay(cal.loadedDay, cal.day) && Date.now() - cal.loadedAt < STALE_MS) return;
+const localDate = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
+/** Events of `day` from the main poller's snapshot, or null if the snapshot does not cover it. */
+function eventsFromSnapshot(snap, day) {
+  if (!snap?.from || Date.parse(snap.from) > day.getTime() || Date.parse(snap.to) < addDays(day, 1).getTime()) return null;
+  const start = day.getTime();
+  const end = addDays(day, 1).getTime();
+  const date = localDate(day);
+  // All-day dates are plain 'YYYY-MM-DD' (end exclusive); Date.parse would read them as UTC.
+  return snap.events.filter((ev) =>
+    ev.allDay ? ev.start <= date && date < ev.end : Date.parse(ev.start) < end && Date.parse(ev.end) > start,
+  );
+}
+
+function applyEvents(day, events, { scroll }) {
+  showOverlay(null);
+  const changed = JSON.stringify(events) !== JSON.stringify(cal.events) || !cal.loadedDay || !sameDay(cal.loadedDay, day);
+  cal.events = events;
+  cal.loadedDay = day;
+  if (changed) renderEvents();
+  if (scroll) autoScroll();
+}
+
+// The main poller pushes every fetch: the open panel follows Google without its own timer.
+notch.calendar.onUpdated((snap) => {
+  if (snap.error || snap.code) return; // explicit loads report errors; pushes keep the last good view
+  const events = eventsFromSnapshot(snap, cal.day);
+  if (events) applyEvents(cal.day, events, { scroll: false });
+});
+
+async function loadCalendar({ force = false } = {}) {
+  const seq = ++cal.seq;
   const status = await notch.google.status();
+  if (seq !== cal.seq) return;
+  $('#cal-refresh').classList.remove('spin'); // an older load may have left it on
   cal.email = status.email;
   if (!status.configured) {
     showOverlay(
@@ -525,13 +553,19 @@ async function loadCalendar({ force = false } = {}) {
     return;
   }
 
-  cal.loading = true;
   const day = cal.day;
   $('#cal-refresh').classList.add('spin');
   try {
-    const res = await notch.google.events(day.toISOString(), addDays(day, 1).toISOString());
-    if (!sameDay(day, cal.day)) return; // user moved to another day meanwhile
-    if (res.error) {
+    let res = null;
+    if (sameDay(day, startOfDay(new Date()))) {
+      const snap = await notch.calendar.today(force);
+      const events = snap && !snap.error && !snap.code ? eventsFromSnapshot(snap, day) : null;
+      if (events) res = { events };
+      else if (snap?.error || snap?.code) res = { error: snap.error, code: snap.code };
+    }
+    res ??= await notch.google.events(day.toISOString(), addDays(day, 1).toISOString());
+    if (seq !== cal.seq) return; // a newer load (other day, refresh) owns the view
+    if (res.error || res.code) {
       showOverlay(
         res.code === 'NOT_CONNECTED'
           ? overlayMessage('Sessão expirada', 'Conecte de novo para continuar vendo a agenda.', connectButton('Reconectar'))
@@ -539,15 +573,9 @@ async function loadCalendar({ force = false } = {}) {
       );
       return;
     }
-    showOverlay(null);
-    cal.events = res.events;
-    cal.loadedAt = Date.now();
-    cal.loadedDay = day;
-    renderEvents();
-    autoScroll();
+    applyEvents(day, res.events, { scroll: true });
   } finally {
-    cal.loading = false;
-    $('#cal-refresh').classList.remove('spin');
+    if (seq === cal.seq) $('#cal-refresh').classList.remove('spin');
   }
 }
 
@@ -1156,7 +1184,6 @@ async function boot() {
   autoScroll();
   setInterval(renderNowLine, 30_000);
   loadCalendar({ force: true });
-  setInterval(() => state.expanded && loadCalendar({ force: true }), 5 * 60_000);
 
   setInterval(() => state.expanded && state.page === 'pc' && refreshPc(), 2000);
 }

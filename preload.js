@@ -26,6 +26,10 @@ contextBridge.exposeInMainWorld('notch', {
     logout: invoke('google:logout'),
     events: invoke('google:events'),
   },
+  calendar: {
+    today: invoke('calendar:today'),
+    onUpdated: listen('calendar:updated'),
+  },
 
   media: invoke('media:key'),
   mediaSessions: invoke('media:sessions'),

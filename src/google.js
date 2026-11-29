@@ -59,6 +59,7 @@ function readToken() {
 
 function writeToken(next) {
   token = next;
+  if (!next) calendarsCache = null;
   if (!next) {
     fs.rmSync(tokenFile, { force: true });
     return;
@@ -222,9 +223,19 @@ async function logout() {
   return status();
 }
 
+let tokenRefresh = null;
+
 async function accessToken() {
   if (!token?.refresh_token) throw notConnected();
   if (token.access_token && Date.now() < token.expires_at) return token.access_token;
+  // Parallel requests share one refresh instead of racing to rewrite the token.
+  tokenRefresh ??= refreshAccessToken().finally(() => {
+    tokenRefresh = null;
+  });
+  return tokenRefresh;
+}
+
+async function refreshAccessToken() {
   const client = readClient();
   if (!client) throw new Error('Falta o arquivo google-client.json na pasta do app');
   try {
@@ -265,36 +276,64 @@ function popupMinutes(event, calendar) {
   return list.filter((r) => r.method === 'popup').map((r) => r.minutes);
 }
 
+// The calendar list rarely changes; caching it halves the requests of every poll.
+const CALENDARS_TTL_MS = 10 * 60_000;
+let calendarsCache = null;
+
+async function selectedCalendars() {
+  if (calendarsCache && calendarsCache.email === token?.email && Date.now() - calendarsCache.at < CALENDARS_TTL_MS) {
+    return calendarsCache.list;
+  }
+  const { items = [] } = await api('users/me/calendarList', { minAccessRole: 'reader' });
+  const list = items.filter((cal) => cal.selected);
+  calendarsCache = { list, at: Date.now(), email: token?.email };
+  return list;
+}
+
+async function calendarEvents(cal, timeMin, timeMax) {
+  const items = [];
+  let pageToken;
+  do {
+    const page = await api(`calendars/${encodeURIComponent(cal.id)}/events`, {
+      timeMin,
+      timeMax,
+      singleEvents: 'true',
+      orderBy: 'startTime',
+      maxResults: '250',
+      ...(pageToken && { pageToken }),
+    });
+    items.push(...(page.items ?? []));
+    pageToken = page.nextPageToken;
+  } while (pageToken);
+  return items;
+}
+
 /** Events between two ISO instants, from every calendar checked in Google Agenda. */
 async function listEvents(timeMin, timeMax) {
-  const { items: calendars = [] } = await api('users/me/calendarList', { minAccessRole: 'reader' });
-  const perCalendar = await Promise.all(
-    calendars
-      .filter((cal) => cal.selected)
-      .map(async (cal) => {
-        const { items = [] } = await api(`calendars/${encodeURIComponent(cal.id)}/events`, {
-          timeMin,
-          timeMax,
-          singleEvents: 'true',
-          orderBy: 'startTime',
-          maxResults: '100',
-        });
-        return items
-          .filter((e) => e.status !== 'cancelled')
-          .map((e) => ({
-            id: `${cal.id}:${e.id}`,
-            title: e.summary || '(Sem título)',
-            start: e.start.dateTime ?? e.start.date,
-            end: e.end.dateTime ?? e.end.date,
-            allDay: !e.start.dateTime,
-            color: EVENT_COLORS[e.colorId] ?? cal.backgroundColor ?? '#039be5',
-            link: e.htmlLink,
-            meet: e.hangoutLink ?? e.conferenceData?.entryPoints?.find((p) => p.entryPointType === 'video')?.uri ?? null,
-            reminders: popupMinutes(e, cal),
-          }));
-      }),
+  const calendars = await selectedCalendars();
+  // One broken calendar (e.g. a shared one that lost access) must not hide the others.
+  const results = await Promise.allSettled(
+    calendars.map(async (cal) => {
+      const items = await calendarEvents(cal, timeMin, timeMax);
+      return items
+        .filter((e) => e.status !== 'cancelled')
+        .map((e) => ({
+          id: `${cal.id}:${e.id}`,
+          title: e.summary || '(Sem título)',
+          start: e.start.dateTime ?? e.start.date,
+          end: e.end.dateTime ?? e.end.date,
+          allDay: !e.start.dateTime,
+          color: EVENT_COLORS[e.colorId] ?? cal.backgroundColor ?? '#039be5',
+          link: e.htmlLink,
+          meet: e.hangoutLink ?? e.conferenceData?.entryPoints?.find((p) => p.entryPointType === 'video')?.uri ?? null,
+          reminders: popupMinutes(e, cal),
+        }));
+    }),
   );
-  return perCalendar.flat();
+  const failed = results.filter((r) => r.status === 'rejected');
+  if (failed.length && failed.length === results.length) throw failed[0].reason;
+  if (failed.length) calendarsCache = null; // access may have changed: re-list next time
+  return results.flatMap((r) => (r.status === 'fulfilled' ? r.value : []));
 }
 
 function cancelLogin() {

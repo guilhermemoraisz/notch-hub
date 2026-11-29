@@ -19,7 +19,7 @@ Built with Electron and plain HTML/CSS/JS. It needs no paid services and has no 
   - Hovering an alert shows actions: join the Meet, open the event, or snooze a notification for 5 minutes. Clicking it opens the full panel. A hover only counts after the alert has been up for a moment, so a cursor passing by does not dismiss it.
   - Alerts show over fullscreen apps without taking keyboard focus (optional). During Windows Do Not Disturb you choose what shows: everything, only event starts, or nothing.
   - On arrival the notch glows once in the event color (optional). After an alert, the pill keeps a small countdown (optional): "Daily em 9 min" until a notified event starts, and "termina 15:00" while an event is on, also after a restart.
-  - One alert shows at a time. A newer notification replaces an older one, and an event start replaces a notification. A notification that arrives during an event start waits until that one is dismissed. Events are checked every minute, so new events also trigger alerts. All-day events are ignored.
+  - One alert shows at a time. A newer notification replaces an older one, and an event start replaces a notification. A notification that arrives during an event start waits until that one is dismissed. Events are checked every minute (every 15 seconds while the panel is open), so new events also trigger alerts. All-day events are ignored.
 - **Media**: one card per player that Windows sees, such as Spotify or each browser tab with audio or video. Each card shows the cover art, title and artist, has its own play/pause/next/previous buttons, and the play/pause button reflects the real state. Click a card to bring that player (and the right browser tab) to the front.
 - **Shortcuts**: a grid with real app icons and site favicons. Add from installed apps (Start menu and Microsoft Store), any file or `.exe`, or a URL. Edit and remove from the UI.
 - **My PC**: CPU, memory and uptime.
@@ -100,14 +100,14 @@ src/edge-watcher.ps1     Raw mouse input (detects the push past the top edge)
                          + Windows Do Not Disturb state
 src/media-watcher.ps1    Windows media sessions (SMTC): list, control, focus tab
 src/google.js            OAuth (PKCE + loopback) and Calendar API
-src/alerts.js            Calendar alert scheduler (popup reminders, event start)
+src/alerts.js            Calendar poller and alert scheduler (shared event cache, popup reminders, event start)
 src/shortcuts.js         Shortcuts, icon resolution, installed apps scan
 src/actions.js           Launching targets, media keys, system info
 ```
 
 - **Push to reveal.** The cursor cannot go past the top of the screen, so the edge helper reads **raw input** (`WM_INPUT`). Raw input still reports upward movement while the cursor is stuck at `y = 0`. Only mostly vertical motion counts, so sliding along the edge toward browser tabs does not open the notch.
 - **Hiding without flicker.** When hidden, the window is never `hide()`/`show()`n, because that triggers Windows' own window animation. Instead it becomes fully transparent and click-through.
-- **Calendar alerts.** The main process polls upcoming events every minute and checks every 5 seconds for a due alert. Reminder times come from each event's popup reminders, or the calendar's default reminders. Each alert fires once, at the reminder time or at the event start.
+- **Calendar sync and alerts.** The main process is the only poller: it fetches today plus the next 24 hours every minute, every 15 seconds while the panel is open, right when the panel opens, and after resume or unlock. Each fetch is pushed to the panel, which fetches other days on demand. The calendar list is cached for 10 minutes, and one failing calendar does not hide the others. Alerts are checked every 5 seconds. Reminder times come from each event's popup reminders, or the calendar's default reminders. Each alert fires once, at the reminder time or at the event start.
 - **Alert window.** While an alert is up, the window takes the size of the largest alert shape and is click-through, except over the visible notch (`setIgnoreMouseEvents` with `forward`, driven by the renderer's hover events). Clicks around the alert reach the apps below. It never calls `focus()`, so a fullscreen game or video keeps keyboard focus. When dismissed, the alert shrinks straight into the countdown pill, and only then is the window resized.
 - **Media.** The media helper uses `GlobalSystemMediaTransportControlsSessionManager` through PowerShell's WinRT projection. Commands come in over a named pipe. To bring a browser tab to the front, it finds the tab with UI Automation.
 

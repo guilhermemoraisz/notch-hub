@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, screen, globalShortcut, dialog } = require('electron');
+const { app, BrowserWindow, ipcMain, screen, globalShortcut, dialog, powerMonitor } = require('electron');
 const path = require('path');
 const { loadConfig, saveConfig } = require('./src/config');
 const actions = require('./src/actions');
@@ -258,7 +258,7 @@ function expand({ focus = false, arm = true, force = false } = {}) {
     win.setBounds(boundsFor('expanded'));
     notchState = 'expanded';
     send('notch:state', 'expanded');
-    alerts?.refresh(); // pick up events just created in Google
+    alerts?.setOpen(true); // fetch now and poll fast to pick up events just created in Google
   }
   armed = arm;
   outsideSince = null;
@@ -280,6 +280,7 @@ function collapse() {
   // Outside the desktop the pill is never shown: fade the panel out instead.
   const hide = willHide();
   notchState = 'collapsing';
+  alerts?.setOpen(false);
   send('notch:state', hide ? 'hidden' : 'collapsed');
   // Drop keyboard focus so typing does not go into the hidden panel.
   if (win.isFocused()) win.blur();
@@ -499,11 +500,17 @@ function registerIpc() {
   ipcMain.handle('google:status', () => google.status());
   ipcMain.handle('google:login', async () => {
     const result = await google.login();
-    alerts?.refresh();
+    alerts?.refresh({ minGap: 0 });
     return result;
   });
   ipcMain.handle('google:cancel', () => google.cancelLogin());
-  ipcMain.handle('google:logout', () => google.logout());
+  ipcMain.handle('google:logout', async () => {
+    const result = await google.logout();
+    alerts?.refresh({ minGap: 0 });
+    return result;
+  });
+  // Today comes from the shared poller's cache; other days are fetched on demand.
+  ipcMain.handle('calendar:today', async (_e, force) => (alerts ? alerts.refresh(force ? { minGap: 0 } : undefined) : null));
   ipcMain.handle('google:events', async (_e, timeMin, timeMax) => {
     try {
       return { events: await google.listEvents(String(timeMin), String(timeMax)) };
@@ -613,7 +620,11 @@ if (!app.requestSingleInstanceLock()) {
       onOngoing: (ev) => {
         if (!countdown && !alert && config.alerts.countdown) setCountdown(alertEntry('start', ev));
       },
+      onUpdate: (snapshot) => send('calendar:updated', snapshot),
     });
+    // After sleep or lock the cache is stale and the next poll may be a minute away.
+    powerMonitor.on('resume', () => alerts?.refresh({ minGap: 0 }));
+    powerMonitor.on('unlock-screen', () => alerts?.refresh({ minGap: 0 }));
     mediaWatcher = startMediaWatcher({
       onSessions: (sessions) => {
         mediaSessions = sessions;
