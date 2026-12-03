@@ -35,6 +35,9 @@ const ICONS = {
   headset: '<path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3"/>',
   bluetooth: '<path d="m7 7 10 10-5 5V2l5 5L7 17"/>',
   calendar: '<rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>',
+  bell: '<path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>',
+  'map-pin': '<path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/>',
+  video: '<polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2"/>',
 };
 
 const svg = (name) =>
@@ -95,6 +98,7 @@ notch.onState((s) => {
   notchEl.classList.toggle('collapsed', s === 'collapsed');
   // Wait for the open animation so the re-render does not drop frames.
   if (state.expanded) setTimeout(refreshCalendarIfStale, 320);
+  else collapseExpandedEvent();
 });
 
 // ---------- Calendar alerts ----------
@@ -312,6 +316,91 @@ function tickClock() {
 
 const HOUR_PX = 44;
 const MIN_EVENT_MIN = 22; // short events still get room for their title
+const EVENT_EXPAND_MS = 1000;
+const EXPAND_ANIM_MS = 260;
+let hoverExpandTimer = null;
+let expandedClean = null;
+
+function collapseExpandedEvent(immediate = false) {
+  clearTimeout(hoverExpandTimer);
+  hoverExpandTimer = null;
+  const clean = expandedClean;
+  expandedClean = null;
+  clean?.(immediate);
+}
+
+/** Shifts grid hour lines, events and now-line below `baseTop` to make room for `delta` px. */
+function shiftGridBelow(baseTop, baseHeight, delta) {
+  const grid = $('#cal-grid');
+  grid.style.height = `${24 * HOUR_PX + delta}px`;
+  const cutY = baseTop + baseHeight;
+  const shiftLine = (node, y) => {
+    if (delta <= 0 || y <= baseTop + 1) {
+      node.style.transform = '';
+    } else if (y < cutY - 1) {
+      // Hour/now lines inside a multi-hour event scale proportionally with it.
+      node.style.transform = `translateY(${delta * ((y - baseTop) / baseHeight)}px)`;
+    } else {
+      node.style.transform = `translateY(${delta}px)`;
+    }
+  };
+  for (const row of $$('.cal-hour', grid)) shiftLine(row, parseFloat(row.style.top));
+  for (const ev of $$('.cal-event', grid)) {
+    if (!ev.classList.contains('expanded')) {
+      const y = parseFloat(ev.style.top);
+      ev.style.transform = delta > 0 && y >= cutY - 1 ? `translateY(${delta}px)` : '';
+    }
+  }
+  const now = $('#cal-now');
+  if (now && !now.hidden) shiftLine(now, parseFloat(now.style.top));
+}
+
+function fmtMinutes(m) {
+  if (m === 0) return 'na hora';
+  if (m < 60) return `${m} min`;
+  if (m % 1440 === 0) return m === 1440 ? '1 dia' : `${m / 1440} dias`;
+  if (m % 60 === 0) return `${m / 60}h`;
+  return `${Math.floor(m / 60)}h ${m % 60}min`;
+}
+
+function fmtReminders(reminders) {
+  const list = reminders ?? [];
+  if (!list.length) return 'Sem alertas';
+  if (list.length === 1) {
+    return list[0] === 0 ? '1 alerta · na hora' : `1 alerta · ${fmtMinutes(list[0])} antes`;
+  }
+  return `${list.length} alertas · ${list.map(fmtMinutes).join(', ')}`;
+}
+
+function metaRow(icon, text, extra) {
+  const row = el('div', 'cal-ev-meta-row');
+  const ic = el('span', 'cal-ev-ic');
+  ic.innerHTML = svg(icon);
+  row.append(ic, el('span', 'cal-ev-meta-text', text));
+  if (extra) row.append(extra);
+  return row;
+}
+
+function buildEventDetails(ev) {
+  const box = el('div', 'cal-ev-details');
+  const meta = el('div', 'cal-ev-meta');
+  meta.append(metaRow('bell', fmtReminders(ev.reminders)));
+  if (ev.location) meta.append(metaRow('map-pin', ev.location));
+  if (ev.meet) {
+    const join = el('button', 'cal-ev-meet', 'Entrar');
+    join.type = 'button';
+    join.addEventListener('click', (e) => {
+      e.stopPropagation();
+      collapseExpandedEvent();
+      openEvent(ev.meet);
+    });
+    meta.append(metaRow('video', 'Google Meet', join));
+  }
+  box.append(meta);
+  if (ev.description) box.append(el('div', 'cal-ev-desc', ev.description));
+  else box.append(el('div', 'cal-ev-desc empty', 'Sem descrição'));
+  return box;
+}
 const cal = {
   day: startOfDay(new Date()),
   events: [],
@@ -393,7 +482,9 @@ function openEvent(link) {
 }
 
 function renderEvents() {
+  collapseExpandedEvent(true);
   const grid = $('#cal-grid');
+  grid.style.height = `${24 * HOUR_PX}px`;
   for (const node of $$('.cal-event', grid)) node.remove();
 
   const dayStart = cal.day.getTime();
@@ -415,19 +506,87 @@ function renderEvents() {
   }
 
   for (const ev of layoutEvents(timed)) {
-    const block = el('button', 'cal-event');
-    block.type = 'button';
-    block.style.top = `${(ev.s / 60) * HOUR_PX}px`;
-    block.style.height = `${((ev.e - ev.s) / 60) * HOUR_PX - 2}px`;
-    block.style.left = `calc(56px + (100% - 62px) * ${ev.col / ev.cols})`;
-    block.style.width = `calc((100% - 62px) / ${ev.cols} - 3px)`;
+    const block = el('div', 'cal-event');
+    block.setAttribute('role', 'button');
+    block.tabIndex = 0;
+    const baseTop = (ev.s / 60) * HOUR_PX;
+    const baseHeightNum = ((ev.e - ev.s) / 60) * HOUR_PX - 2;
+    const baseHeight = `${baseHeightNum}px`;
+    const baseLeft = `calc(56px + (100% - 62px) * ${ev.col / ev.cols})`;
+    const baseWidth = `calc((100% - 62px) / ${ev.cols} - 3px)`;
+    block.style.top = `${baseTop}px`;
+    block.style.height = baseHeight;
+    block.style.left = baseLeft;
+    block.style.width = baseWidth;
     block.style.setProperty('--ev', ev.color);
-    block.title = ev.title;
     const start = new Date(ev.start);
     const end = new Date(ev.end);
-    block.append(el('b', '', ev.title), el('span', '', `${fmtTime(start)} – ${fmtTime(end)}`));
+    block.append(el('b', '', ev.title), el('span', 'cal-ev-time', `${fmtTime(start)} – ${fmtTime(end)}`));
     if (ev.e - ev.s < 45) block.classList.add('short');
-    block.addEventListener('click', () => openEvent(ev.link));
+
+    let details = null;
+    let cleanupTimer = null;
+    const expand = () => {
+      collapseExpandedEvent(true);
+      clearTimeout(cleanupTimer);
+      block.classList.remove('hovering');
+      details = buildEventDetails(ev);
+      block.append(details);
+
+      // Measure target height with expanded layout before animating from baseHeight.
+      block.classList.add('expanded', 'measuring');
+      if (ev.cols > 1) {
+        block.style.left = '56px';
+        block.style.width = 'calc(100% - 65px)';
+      }
+      block.style.height = 'auto';
+      const targetHeight = Math.max(baseHeightNum, block.offsetHeight);
+      block.style.height = baseHeight;
+      block.classList.remove('measuring');
+      void block.offsetHeight;
+
+      const delta = Math.max(0, targetHeight - baseHeightNum);
+      block.style.height = `${targetHeight}px`;
+      shiftGridBelow(baseTop, baseHeightNum, delta);
+
+      expandedClean = (immediate) => {
+        clearTimeout(cleanupTimer);
+        block.classList.remove('expanded', 'hovering');
+        block.style.height = baseHeight;
+        block.style.left = baseLeft;
+        block.style.width = baseWidth;
+        shiftGridBelow(0, 0, 0);
+        const node = details;
+        details = null;
+        if (immediate) node?.remove();
+        else cleanupTimer = setTimeout(() => node?.remove(), EXPAND_ANIM_MS);
+      };
+    };
+
+    block.addEventListener('mouseenter', () => {
+      if (block.classList.contains('expanded')) return;
+      clearTimeout(hoverExpandTimer);
+      block.classList.add('hovering');
+      hoverExpandTimer = setTimeout(expand, EVENT_EXPAND_MS);
+    });
+    block.addEventListener('mouseleave', () => {
+      clearTimeout(hoverExpandTimer);
+      hoverExpandTimer = null;
+      block.classList.remove('hovering');
+      if (block.classList.contains('expanded')) collapseExpandedEvent();
+    });
+    block.addEventListener('click', () => {
+      if (window.getSelection()?.toString()) return;
+      collapseExpandedEvent(true);
+      openEvent(ev.link);
+    });
+    block.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        collapseExpandedEvent(true);
+        openEvent(ev.link);
+      }
+    });
     grid.append(block);
   }
 
@@ -438,8 +597,59 @@ function renderEvents() {
       const chip = el('button', 'cal-chip', ev.title);
       chip.type = 'button';
       chip.style.setProperty('--ev', ev.color);
-      chip.title = ev.title;
-      chip.addEventListener('click', () => openEvent(ev.link));
+
+      let pop = null;
+      let closeTimer = null;
+      const scheduleClose = () => {
+        clearTimeout(closeTimer);
+        closeTimer = setTimeout(() => collapseExpandedEvent(), 120);
+      };
+      const expandChip = () => {
+        collapseExpandedEvent();
+        chip.classList.remove('hovering');
+        const card = $('.cal-card');
+        const cardRect = card.getBoundingClientRect();
+        const chipRect = chip.getBoundingClientRect();
+        pop = el('div', 'cal-popover');
+        pop.setAttribute('role', 'button');
+        pop.tabIndex = 0;
+        pop.style.setProperty('--ev', ev.color);
+        pop.append(el('b', '', ev.title), el('span', 'cal-ev-time', 'Dia inteiro'), buildEventDetails(ev));
+        pop.style.top = `${chipRect.bottom - cardRect.top + 4}px`;
+        pop.style.left = `${Math.max(12, Math.min(chipRect.left - cardRect.left, cardRect.width - 332))}px`;
+        pop.addEventListener('mouseenter', () => clearTimeout(closeTimer));
+        pop.addEventListener('mouseleave', scheduleClose);
+        pop.addEventListener('click', () => {
+          if (window.getSelection()?.toString()) return;
+          collapseExpandedEvent();
+          openEvent(ev.link);
+        });
+        card.append(pop);
+        expandedClean = () => {
+          clearTimeout(closeTimer);
+          chip.classList.remove('hovering');
+          pop?.remove();
+          pop = null;
+        };
+      };
+
+      chip.addEventListener('mouseenter', () => {
+        clearTimeout(closeTimer);
+        if (pop) return;
+        clearTimeout(hoverExpandTimer);
+        chip.classList.add('hovering');
+        hoverExpandTimer = setTimeout(expandChip, EVENT_EXPAND_MS);
+      });
+      chip.addEventListener('mouseleave', () => {
+        clearTimeout(hoverExpandTimer);
+        hoverExpandTimer = null;
+        chip.classList.remove('hovering');
+        if (pop) scheduleClose();
+      });
+      chip.addEventListener('click', () => {
+        collapseExpandedEvent();
+        openEvent(ev.link);
+      });
       return chip;
     }),
   );

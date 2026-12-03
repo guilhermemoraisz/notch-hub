@@ -273,7 +273,29 @@ async function api(pathname, params = {}) {
 function popupMinutes(event, calendar) {
   const reminders = event.reminders ?? { useDefault: true };
   const list = reminders.useDefault ? calendar.defaultReminders ?? [] : reminders.overrides ?? [];
-  return list.filter((r) => r.method === 'popup').map((r) => r.minutes);
+  return [...new Set(list.filter((r) => r.method === 'popup').map((r) => r.minutes))].sort((a, b) => a - b);
+}
+
+/** Converts Google's plain-text or HTML event description into clean plain text. */
+function cleanDescription(raw) {
+  if (!raw) return null;
+  const text = String(raw)
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/(p|div|li|h[1-6]|tr)>/gi, '\n')
+    .replace(/<li[^>]*>/gi, '• ')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n)))
+    .replace(/\r\n?/g, '\n')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+  return text || null;
 }
 
 // The calendar list rarely changes; caching it halves the requests of every poll.
@@ -326,6 +348,8 @@ async function listEvents(timeMin, timeMax) {
           color: EVENT_COLORS[e.colorId] ?? cal.backgroundColor ?? '#039be5',
           link: e.htmlLink,
           meet: e.hangoutLink ?? e.conferenceData?.entryPoints?.find((p) => p.entryPointType === 'video')?.uri ?? null,
+          description: cleanDescription(e.description),
+          location: e.location?.trim() || null,
           reminders: popupMinutes(e, cal),
         }));
     }),

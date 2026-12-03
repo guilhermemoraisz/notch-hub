@@ -450,6 +450,7 @@ main {
   border-bottom: 1px solid var(--border);
 }
 .cal-chip {
+  position: relative;
   padding: 2px 8px;
   border-radius: 4px;
   border-left: 2px solid var(--ev);
@@ -461,10 +462,12 @@ main {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  transition: background 120ms;
 }
+.cal-chip:hover { background: color-mix(in srgb, var(--ev) 30%, var(--card)); }
 
 .cal-body { flex: 1; min-height: 0; overflow-y: auto; position: relative; }
-.cal-grid { position: relative; margin: 8px 0; }
+.cal-grid { position: relative; margin: 8px 0; transition: height 260ms var(--ease); }
 
 .cal-hour {
   position: absolute;
@@ -473,6 +476,7 @@ main {
   height: 0;
   border-top: 1px solid var(--border);
   margin-left: 56px;
+  transition: transform 260ms var(--ease);
 }
 .cal-hour span {
   position: absolute;
@@ -493,6 +497,7 @@ main {
   background: var(--now);
   z-index: 2;
   pointer-events: none;
+  transition: transform 260ms var(--ease);
 }
 .cal-now::before {
   content: '';
@@ -515,16 +520,131 @@ main {
   background: color-mix(in srgb, var(--ev) 18%, var(--card));
   color: var(--text);
   text-align: left;
+  cursor: pointer;
   overflow: hidden;
   display: flex;
   flex-direction: column;
   box-shadow: 0 0 0 1px var(--card);
-  transition: background 120ms;
+  transition:
+    background 160ms,
+    height 260ms var(--ease),
+    left 260ms var(--ease),
+    width 260ms var(--ease),
+    transform 260ms var(--ease),
+    padding 220ms var(--ease),
+    border-color 180ms;
 }
+.cal-event.measuring { transition: none !important; }
 .cal-event:hover { background: color-mix(in srgb, var(--ev) 30%, var(--card)); }
 .cal-event b { font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.cal-event span { font-family: var(--mono); font-size: 10.5px; color: var(--muted); }
+.cal-ev-time { font-family: var(--mono); font-size: 10.5px; color: var(--muted); }
 .cal-event.short { flex-direction: row; align-items: center; gap: 6px; padding-top: 1px; padding-bottom: 1px; }
+
+/* Subtle 1s dwell progress line along the bottom before expanding. */
+.cal-event.hovering::after,
+.cal-chip.hovering::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: var(--ev);
+  opacity: 0.7;
+  transform-origin: left;
+  animation: ev-dwell 1000ms linear forwards;
+  pointer-events: none;
+}
+@keyframes ev-dwell { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+
+.cal-event.expanded {
+  z-index: 4;
+  padding: 8px 10px 10px 12px;
+  border-radius: 6px;
+  border: 1px solid color-mix(in srgb, var(--ev) 40%, var(--border));
+  border-left: 3px solid var(--ev);
+  background: color-mix(in srgb, var(--ev) 20%, var(--raised));
+}
+.cal-event.expanded:hover { background: color-mix(in srgb, var(--ev) 22%, var(--raised)); }
+.cal-event.short.expanded { flex-direction: column; align-items: stretch; gap: 2px; }
+.cal-event.expanded b { white-space: normal; overflow: visible; line-height: 1.35; }
+
+.cal-popover {
+  position: absolute;
+  z-index: 6;
+  width: 320px;
+  padding: 8px 10px 10px 12px;
+  border-radius: 6px;
+  border: 1px solid color-mix(in srgb, var(--ev) 42%, var(--border));
+  border-left: 3px solid var(--ev);
+  background: color-mix(in srgb, var(--ev) 16%, var(--raised));
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  cursor: pointer;
+  animation: ev-expand 160ms var(--ease);
+}
+.cal-popover b { font-size: 12.5px; font-weight: 600; line-height: 1.35; }
+
+@keyframes ev-expand {
+  from { opacity: 0.7; transform: scale(0.985); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+.cal-ev-details {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 7px;
+  padding-top: 7px;
+  border-top: 1px solid color-mix(in srgb, var(--ev) 22%, var(--border));
+  opacity: 0;
+  transition: opacity 180ms ease 60ms;
+}
+.cal-event.expanded .cal-ev-details,
+.cal-popover .cal-ev-details { opacity: 1; }
+.cal-ev-meta { display: flex; flex-direction: column; gap: 4px; }
+.cal-ev-meta-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: color-mix(in srgb, var(--text) 82%, var(--muted));
+  min-width: 0;
+}
+.cal-ev-ic { display: inline-flex; color: var(--muted); flex-shrink: 0; }
+.cal-ev-ic svg { width: 13px; height: 13px; }
+.cal-ev-meta-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cal-ev-meet {
+  margin-left: auto;
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  background: color-mix(in srgb, var(--ev) 26%, var(--raised));
+  border: 1px solid color-mix(in srgb, var(--ev) 45%, var(--border));
+  color: var(--text);
+  transition: filter 120ms;
+}
+.cal-ev-meet:hover { filter: brightness(1.25); }
+
+.cal-ev-desc {
+  font-size: 12px;
+  line-height: 1.45;
+  color: color-mix(in srgb, var(--text) 86%, var(--muted));
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 132px;
+  overflow-y: auto;
+  padding-right: 4px;
+  user-select: text;
+}
+.cal-ev-desc.empty { color: var(--muted); font-style: italic; font-size: 11.5px; user-select: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .cal-event.expanded, .cal-popover { animation: none; }
+}
 
 .cal-overlay {
   position: absolute;
