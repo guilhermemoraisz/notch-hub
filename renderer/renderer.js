@@ -316,10 +316,11 @@ function tickClock() {
 
 const HOUR_PX = 44;
 const MIN_EVENT_MIN = 22; // short events still get room for their title
-const EVENT_EXPAND_MS = 1000;
 const EXPAND_ANIM_MS = 260;
 let hoverExpandTimer = null;
 let expandedClean = null;
+
+const eventHoverMs = () => Math.round((state.config?.eventHoverSeconds ?? 1) * 1000);
 
 function collapseExpandedEvent(immediate = false) {
   clearTimeout(hoverExpandTimer);
@@ -567,7 +568,7 @@ function renderEvents() {
       if (block.classList.contains('expanded')) return;
       clearTimeout(hoverExpandTimer);
       block.classList.add('hovering');
-      hoverExpandTimer = setTimeout(expand, EVENT_EXPAND_MS);
+      hoverExpandTimer = setTimeout(expand, eventHoverMs());
     });
     block.addEventListener('mouseleave', () => {
       clearTimeout(hoverExpandTimer);
@@ -638,7 +639,7 @@ function renderEvents() {
         if (pop) return;
         clearTimeout(hoverExpandTimer);
         chip.classList.add('hovering');
-        hoverExpandTimer = setTimeout(expandChip, EVENT_EXPAND_MS);
+        hoverExpandTimer = setTimeout(expandChip, eventHoverMs());
       });
       chip.addEventListener('mouseleave', () => {
         clearTimeout(hoverExpandTimer);
@@ -1322,7 +1323,7 @@ function renderAlertSettings(alerts) {
   }
   $('#reminder-seconds').hidden = alerts.reminderDismiss !== 'timer';
   $('#start-seconds').hidden = alerts.startDismiss !== 'timer';
-  for (const box of document.querySelectorAll('.stepper')) {
+  for (const box of document.querySelectorAll('.stepper[data-key]')) {
     const value = alerts[box.dataset.key];
     box.querySelector('.stepper-value').textContent = value;
     box.querySelector('[data-step="-1"]').disabled = value <= Number(box.dataset.min);
@@ -1350,7 +1351,7 @@ for (const seg of document.querySelectorAll('[data-seg]')) {
     if (value && value !== state.config.alerts[seg.dataset.seg]) saveAlerts({ [seg.dataset.seg]: value });
   });
 }
-for (const box of document.querySelectorAll('.stepper')) {
+for (const box of document.querySelectorAll('.stepper[data-key]')) {
   box.addEventListener('click', (e) => {
     const step = Number(e.target.closest('[data-step]')?.dataset.step);
     if (!step) return;
@@ -1359,6 +1360,29 @@ for (const box of document.querySelectorAll('.stepper')) {
     if (next !== state.config.alerts[key]) saveAlerts({ [key]: next });
   });
 }
+
+function applyEventHover(seconds) {
+  const val = Number(seconds ?? 1);
+  document.documentElement.style.setProperty('--ev-dwell', `${Math.round(val * 1000)}ms`);
+  const box = $('#event-hover-seconds');
+  box.querySelector('.stepper-value').textContent = String(val).replace('.', ',');
+  box.querySelector('[data-step="-0.5"]').disabled = val <= Number(box.dataset.min);
+  box.querySelector('[data-step="0.5"]').disabled = val >= Number(box.dataset.max);
+}
+
+$('#event-hover-seconds').addEventListener('click', async (e) => {
+  const step = Number(e.target.closest('[data-step]')?.dataset.step);
+  if (!step) return;
+  const box = $('#event-hover-seconds');
+  const current = state.config.eventHoverSeconds ?? 1;
+  const next = Math.round(Math.min(Number(box.dataset.max), Math.max(Number(box.dataset.min), current + step)) * 2) / 2;
+  if (next === current) return;
+  state.config.eventHoverSeconds = next;
+  applyEventHover(next);
+  const saved = await notch.saveSettings({ eventHoverSeconds: next });
+  state.config.eventHoverSeconds = saved.eventHoverSeconds;
+  applyEventHover(saved.eventHoverSeconds);
+});
 
 async function refreshGoogleStatus() {
   const s = await notch.google.status();
@@ -1408,6 +1432,7 @@ async function boot() {
   applyAccent(state.config.accentColor);
   renderStartupToggle(state.config.startWithWindows);
   renderAlertSettings(state.config.alerts);
+  applyEventHover(state.config.eventHoverSeconds);
   renderMediaSessions(await notch.mediaSessions());
   renderDevices(await notch.battery.devices());
 

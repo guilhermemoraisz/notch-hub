@@ -11,7 +11,7 @@ Built with Electron and plain HTML/CSS/JS. It needs no paid services and has no 
   - When a maximized app is in front, the notch is hidden. Push the mouse up against the top edge, over the notch position, to reveal it.
   - Fullscreen games and videos never show the notch, except through the global hotkey and calendar alerts (when enabled).
   - A configurable global hotkey (default `Ctrl+Alt+Space`) toggles the notch anywhere.
-- **Google Calendar (read-only)**: a day view with an hour grid, a "now" line, overlapping events side by side and all-day events. Click an event to open it in the browser, in the right Google account. Hover an event for 1 second to expand it smoothly and see its description, configured alerts, location and Google Meet link.
+- **Google Calendar (read-only)**: a day view with an hour grid, a "now" line, overlapping events side by side and all-day events. Click an event to open it in the browser, in the right Google account. Hover an event (default 1 second, configurable in Settings) to expand it smoothly and see its description, configured alerts, location and Google Meet link.
 - **Calendar alerts**: the notch grows to show the event.
   - **Notification** (a Google popup reminder): a wide pill with the event color, title, start time and how long until it starts.
   - **Event start**: a larger card with the title, time range and Meet link.
@@ -76,6 +76,7 @@ The app uses OAuth 2.0 for installed apps with PKCE and a loopback redirect (`12
 | `startWithWindows` | Launch at login. Also editable in Settings. |
 | `hideOutsideDesktop` | Hide the notch while a maximized window is in front |
 | `revealPush` | How hard to push the mouse up to reveal it, in raw mouse counts. Higher means a stronger push. |
+| `eventHoverSeconds` | How long to hover a calendar event before it expands with details, in seconds (0.5–5, step 0.5). Default `1`. Also editable in Settings. |
 | `alerts.reminderEnabled` | Show an alert on Google popup notifications. Default `true`. |
 | `alerts.reminderDismiss` | `"hover"`: a notification stays until you hover it and move away. `"timer"`: it closes after `reminderSeconds`. Default `"hover"`. |
 | `alerts.reminderSeconds` | How long a notification stays with `"timer"`, in seconds (3–60). Default `8`. |

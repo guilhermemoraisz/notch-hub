@@ -11,6 +11,8 @@ const DEFAULTS = {
   hideOutsideDesktop: true,
   // How hard to push (raw mouse counts). Higher = needs a stronger push.
   revealPush: 60,
+  // Seconds hovering a calendar event before it expands with details.
+  eventHoverSeconds: 1,
   // Calendar alerts: the notch grows to show the event on each Google notification and at its start.
   alerts: {
     reminderEnabled: true,

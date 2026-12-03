@@ -5,6 +5,7 @@
   "startWithWindows": false,
   "hideOutsideDesktop": true,
   "revealPush": 60,
+  "eventHoverSeconds": 1,
   "accentColor": "#7ed957",
   "alerts": {
     "reminderEnabled": true,

@@ -458,6 +458,7 @@ function registerIpc() {
     userName: config.userName,
     hotkey: config.hotkey,
     accentColor: config.accentColor,
+    eventHoverSeconds: config.eventHoverSeconds,
     alerts: config.alerts,
     // Real OS state, so the toggle is right even if changed elsewhere.
     startWithWindows: app.getLoginItemSettings(loginItemOptions()).openAtLogin,
@@ -470,6 +471,10 @@ function registerIpc() {
       clean.accentColor = patch.accentColor;
     }
     if (typeof patch?.startWithWindows === 'boolean') clean.startWithWindows = patch.startWithWindows;
+    if ('eventHoverSeconds' in (patch ?? {})) {
+      const n = Math.round(Number(patch.eventHoverSeconds) * 2) / 2;
+      if (Number.isFinite(n)) clean.eventHoverSeconds = Math.min(5, Math.max(0.5, n));
+    }
     if (patch?.alerts && typeof patch.alerts === 'object') {
       const input = patch.alerts;
       const next = { ...config.alerts };

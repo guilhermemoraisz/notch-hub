@@ -552,7 +552,7 @@ main {
   background: var(--ev);
   opacity: 0.7;
   transform-origin: left;
-  animation: ev-dwell 1000ms linear forwards;
+  animation: ev-dwell var(--ev-dwell, 1000ms) linear forwards;
   pointer-events: none;
 }
 @keyframes ev-dwell { from { transform: scaleX(0); } to { transform: scaleX(1); } }

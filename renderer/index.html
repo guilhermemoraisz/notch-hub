@@ -243,6 +243,18 @@
 
           <div class="card setting">
             <div class="setting-text">
+              <b>Expandir evento ao passar o mouse</b>
+              <span class="muted">Tempo com o mouse parado sobre um evento da agenda para abrir os detalhes</span>
+            </div>
+            <div class="stepper" id="event-hover-seconds" data-min="0.5" data-max="5" title="Tempo para expandir o evento">
+              <button type="button" data-step="-0.5" aria-label="Diminuir">−</button>
+              <span class="stepper-value"></span><span class="stepper-unit">seg</span>
+              <button type="button" data-step="0.5" aria-label="Aumentar">+</button>
+            </div>
+          </div>
+
+          <div class="card setting">
+            <div class="setting-text">
               <b>Google Agenda</b>
               <span class="muted" id="google-status">Verificando…</span>
             </div>
